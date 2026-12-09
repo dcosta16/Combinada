@@ -841,95 +841,102 @@ function App() {
     setLoading(true);
     setMessage("");
     setErrorMessage("");
-
-    const { data: perfiles, error: perfilesError } = await supabase
-      .from("perfiles")
-      .select("id, nombre, rol")
-      .order("nombre", {
-        ascending: true,
+  
+    const [
+      { data: perfiles, error: perfilesError },
+      { data: jornadasData, error: jornadasError },
+      { data: todosLosPartidos, error: partidosError },
+      { data: premios, error: premiosError },
+    ] = await Promise.all([
+      supabase
+        .from("perfiles")
+        .select("id, nombre, rol")
+        .order("nombre", { ascending: true }),
+      supabase
+        .from("jornadas")
+        .select("*")
+        .order("id", { ascending: true }),
+      supabase
+        .from("partidos")
+        .select("id, jornada_id, resultado")
+        .order("id", { ascending: true }),
+      supabase.from("premios").select("*"),
+    ]);
+  
+    if (perfilesError || jornadasError || partidosError || premiosError) {
+      console.error("Error cargando datos de clasificación:", {
+        perfilesError,
+        jornadasError,
+        partidosError,
+        premiosError,
       });
-
-    if (perfilesError) {
-      console.error("Error cargando perfiles:", perfilesError);
-      setErrorMessage("No se pudieron cargar los jugadores.");
-      setLoading(false);
-      return;
-    }
-
-    const { data: jornadasData, error: jornadasError } = await supabase
-      .from("jornadas")
-      .select("*")
-      .order("id", {
-        ascending: true,
-      });
-
-    if (jornadasError) {
-      console.error(
-        "Error cargando jornadas para la clasificación:",
-        jornadasError
-      );
-      setErrorMessage("No se pudieron cargar las jornadas.");
-      setLoading(false);
-      return;
-    }
-
-    const { data: todosLosPartidos, error: partidosError } = await supabase
-      .from("partidos")
-      .select("id, jornada_id, resultado")
-      .order("id", {
-        ascending: true,
-      });
-
-    if (partidosError) {
-      console.error(
-        "Error cargando partidos para la clasificación:",
-        partidosError
-      );
-      setErrorMessage(
-        "No se pudieron comprobar los resultados de las jornadas."
-      );
-      setLoading(false);
-      return;
-    }
-
-    const partidosPorJornada = new Map();
-
-    (todosLosPartidos || []).forEach((partido) => {
-      if (!partidosPorJornada.has(partido.jornada_id)) {
-        partidosPorJornada.set(partido.jornada_id, []);
-      }
-
-      partidosPorJornada.get(partido.jornada_id).push(partido);
-    });
-
-    const jornadasCompletas = (jornadasData || []).filter((jornada) =>
-      jornadaTieneTodosLosResultados(partidosPorJornada.get(jornada.id) || [])
-    );
-
-    const idsJornadasCompletas = new Set(
-      jornadasCompletas.map((jornada) => jornada.id)
-    );
-
-    const { data: premios, error: premiosError } = await supabase
-      .from("premios")
-      .select("*");
-
-    if (premiosError) {
-      console.error("Error cargando premios:", premiosError);
       setErrorMessage("No se pudo cargar la clasificación.");
       setLoading(false);
       return;
     }
-
+  
+    const partidosPorJornada = new Map();
+  
+    (todosLosPartidos || []).forEach((partido) => {
+      if (!partidosPorJornada.has(partido.jornada_id)) {
+        partidosPorJornada.set(partido.jornada_id, []);
+      }
+  
+      partidosPorJornada.get(partido.jornada_id).push(partido);
+    });
+  
+    const jornadasCompletas = (jornadasData || []).filter((jornada) =>
+      jornadaTieneTodosLosResultados(partidosPorJornada.get(jornada.id) || [])
+    );
+  
+    const idsJornadasCompletas = new Set(
+      jornadasCompletas.map((jornada) => jornada.id)
+    );
+  
+    const todosLosPartidoIds = jornadasCompletas.flatMap((jornada) =>
+      (partidosPorJornada.get(jornada.id) || []).map((p) => p.id)
+    );
+  
+    let todosLosPronosticos = [];
+  
+    if (todosLosPartidoIds.length > 0) {
+      const { data: pronosticosData, error: pronosticosError } = await supabase
+        .from("pronosticos")
+        .select("usuario_id, partido_id, pronostico")
+        .in("partido_id", todosLosPartidoIds)
+        .limit(5000);
+  
+      if (pronosticosError) {
+        console.error("Error cargando pronósticos:", pronosticosError);
+        setErrorMessage("No se pudieron cargar los pronósticos.");
+        setLoading(false);
+        return;
+      }
+  
+      todosLosPronosticos = pronosticosData || [];
+    }
+  
+    const pronosticosPorUsuarioYPartido = new Map();
+  
+    todosLosPronosticos.forEach((p) => {
+      if (!pronosticosPorUsuarioYPartido.has(p.usuario_id)) {
+        pronosticosPorUsuarioYPartido.set(p.usuario_id, new Map());
+      }
+  
+      pronosticosPorUsuarioYPartido
+        .get(p.usuario_id)
+        .set(p.partido_id, p.pronostico);
+    });
+  
     const estadisticasPorUsuario = new Map();
-
+  
     (perfiles || []).forEach((jugador) => {
       const rol = jugador.rol?.toLowerCase();
-
+  
       if (rol === "admin" || rol === "administrador") {
         return;
       }
-
+  
       estadisticasPorUsuario.set(jugador.id, {
         nombre: jugador.nombre?.trim() || "Nombre no disponible",
         usuarioId: jugador.id,
@@ -939,109 +946,66 @@ function App() {
         totalPremios: 0,
       });
     });
-
+  
     (premios || []).forEach((premio) => {
       const estadistica = estadisticasPorUsuario.get(premio.usuario_id);
-
-      if (!estadistica) {
+  
+      if (!estadistica || !idsJornadasCompletas.has(premio.jornada_id)) {
         return;
       }
-
-      if (!idsJornadasCompletas.has(premio.jornada_id)) {
-        return;
-      }
-
+  
       estadistica.totalPremios += Number(premio.premio) || 0;
       estadistica.jornadasPerdidas += Number(premio.derrota) || 0;
       estadistica.jornadasGanadas += Number(premio.victoria) || 0;
     });
-
-    for (const jornada of jornadasCompletas) {
+  
+    jornadasCompletas.forEach((jornada) => {
       const partidosJornada = partidosPorJornada.get(jornada.id) || [];
-
-      if (!jornadaTieneTodosLosResultados(partidosJornada)) {
-        continue;
+  
+      if (partidosJornada.length === 0) {
+        return;
       }
-
-      const partidoIds = partidosJornada.map((partido) => partido.id);
-
-      if (partidoIds.length === 0) {
-        continue;
-      }
-
-      const { data: pronosticosJornada, error: pronosticosError } =
-        await supabase
-          .from("pronosticos")
-          .select("usuario_id, partido_id, pronostico")
-          .in("partido_id", partidoIds);
-
-      if (pronosticosError) {
-        console.error(
-          `Error cargando pronósticos de la jornada ${jornada.id}:`,
-          pronosticosError
-        );
-        continue;
-      }
-
-      const usuariosJornada = [
-        ...new Set(
-          (pronosticosJornada || []).map((pronostico) => pronostico.usuario_id)
-        ),
-      ];
-
-      usuariosJornada.forEach((usuarioId) => {
-        const estadistica = estadisticasPorUsuario.get(usuarioId);
-
-        if (!estadistica) {
+  
+      estadisticasPorUsuario.forEach((estadistica, usuarioId) => {
+        const apuestasUsuario = pronosticosPorUsuarioYPartido.get(usuarioId);
+  
+        if (!apuestasUsuario) {
           return;
         }
-
-        const apuestasUsuario = (pronosticosJornada || []).filter(
-          (pronostico) => pronostico.usuario_id === usuarioId
+  
+        const haCompletado = partidosJornada.every((partido) =>
+          ["1", "X", "2"].includes(apuestasUsuario.get(partido.id))
         );
-
-        const haCompletado =
-          apuestasUsuario.length === partidosJornada.length &&
-          partidosJornada.every((partido) =>
-            apuestasUsuario.some(
-              (apuesta) =>
-                apuesta.partido_id === partido.id &&
-                ["1", "X", "2"].includes(apuesta.pronostico)
-            )
-          );
-
+  
         if (!haCompletado) {
           return;
         }
-
+  
         const aciertos = partidosJornada.reduce((total, partido) => {
-          const apuesta = apuestasUsuario.find(
-            (pronostico) => pronostico.partido_id === partido.id
-          );
-
           return (
-            total + (apuesta?.pronostico === partido.resultado ? 1 : 0)
+            total +
+            (apuestasUsuario.get(partido.id) === partido.resultado ? 1 : 0)
           );
         }, 0);
-
+  
         estadistica.totalAciertos += aciertos;
       });
-    }
-
+    });
+  
     const estadisticas = Array.from(estadisticasPorUsuario.values());
-
+  
     estadisticas.sort((a, b) => {
       if (b.jornadasGanadas !== a.jornadasGanadas) {
         return b.jornadasGanadas - a.jornadasGanadas;
       }
-
+  
       if (b.totalAciertos !== a.totalAciertos) {
         return b.totalAciertos - a.totalAciertos;
       }
-
+  
       return b.totalPremios - a.totalPremios;
     });
-
+  
     setClasificacion(estadisticas);
     setLoading(false);
   }
