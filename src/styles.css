@@ -185,6 +185,45 @@ button {
   justify-content: flex-end;
 }
 
+.filter-tabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 5px;
+  margin-bottom: 20px;
+  background: white;
+  border: 1px solid #e2e6ee;
+  border-radius: 12px;
+}
+
+.filter-tabs button {
+  border: 0;
+  background: transparent;
+  color: #68748a;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.filter-tabs button:hover {
+  background: #f2f5f9;
+}
+
+.filter-tabs .filter-tab-active {
+  background: #172033;
+  color: white;
+}
+
+.responsable-line {
+  margin-top: 5px !important;
+  font-size: 13px;
+  color: #475569 !important;
+}
+
+.responsable-line strong {
+  color: #172033;
+}
+
 .small-button,
 .secondary-button,
 .save-button {
