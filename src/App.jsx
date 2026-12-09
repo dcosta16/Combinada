@@ -562,6 +562,30 @@ function App() {
     }));
   }
 
+  function rellenarPronosticosAleatorios() {
+    if (pronosticosEnviados) {
+      return;
+    }
+  
+    if (
+      !jornadaSeleccionada ||
+      jornadaSeleccionada.estado !== "abierta" ||
+      haPasadoCierre(jornadaSeleccionada)
+    ) {
+      return;
+    }
+  
+    const opciones = ["1", "X", "2"];
+    const aleatorios = {};
+  
+    partidos.forEach((partido) => {
+      const indice = Math.floor(Math.random() * opciones.length);
+      aleatorios[partido.id] = opciones[indice];
+    });
+  
+    setPronosticos(aleatorios);
+  }
+
   async function guardarPronosticos() {
     if (!jornadaSeleccionada) {
       return;
@@ -2050,45 +2074,52 @@ function App() {
                 {loading ? (
                   <div className="empty-card">Cargando partidos...</div>
                 ) : partidos.length === 0 ? (
-                  <div className="empty-card">
-                    No hay partidos en esta jornada.
-                  </div>
+                  <div className="empty-card">No hay partidos en esta jornada.</div>
                 ) : (
-                  <div className="matches">
-                    {partidos.map((partido) => (
-                      <article className="match-card" key={partido.id}>
-                        <div className="teams">
-                          <strong>{partido.equipo_local}</strong>
-
-                          <span>-</span>
-
-                          <strong>{partido.equipo_visitante}</strong>
-                        </div>
-
-                        <div className="prediction-buttons">
-                          {["1", "X", "2"].map((opcion) => (
-                            <button
-                              key={opcion}
-                              disabled={
-                                pronosticosEnviados ||
-                                haPasadoCierre(jornadaSeleccionada)
-                              }
-                              className={
-                                pronosticos[partido.id] === opcion
-                                  ? "prediction-selected"
-                                  : ""
-                              }
-                              onClick={() =>
-                                seleccionarPronostico(partido.id, opcion)
-                              }
-                            >
-                              {opcion}
-                            </button>
-                          ))}
-                        </div>
-                      </article>
-                    ))}
-                  </div>
+                  <>
+                    {!pronosticosEnviados && !haPasadoCierre(jornadaSeleccionada) && (
+                      <div style={{ marginBottom: "16px", textAlign: "right" }}>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={rellenarPronosticosAleatorios}
+                        >
+                          🎲 Rellenar aleatoriamente
+                        </button>
+                      </div>
+                    )}
+                
+                    <div className="matches">
+                      {partidos.map((partido) => (
+                        <article className="match-card" key={partido.id}>
+                          <div className="teams">
+                            <strong>{partido.equipo_local}</strong>
+                
+                            <span>-</span>
+                
+                            <strong>{partido.equipo_visitante}</strong>
+                          </div>
+                
+                          <div className="prediction-buttons">
+                            {["1", "X", "2"].map((opcion) => (
+                              <button
+                                key={opcion}
+                                disabled={
+                                  pronosticosEnviados || haPasadoCierre(jornadaSeleccionada)
+                                }
+                                className={
+                                  pronosticos[partido.id] === opcion ? "prediction-selected" : ""
+                                }
+                                onClick={() => seleccionarPronostico(partido.id, opcion)}
+                              >
+                                {opcion}
+                              </button>
+                            ))}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  </>
                 )}
 
                 {jornadaSeleccionada.estado === "abierta" && (
