@@ -557,6 +557,32 @@ button {
   display: grid;
 }
 
+.badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.badges-row .status-badge {
+  margin-top: 0;
+}
+
+.status-enviado {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.status-pendiente {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.status-no-enviado {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
 .prediction-row {
   display: flex;
   justify-content: space-between;
