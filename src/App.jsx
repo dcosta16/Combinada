@@ -162,8 +162,12 @@ function App() {
 
   async function cargarJornadas() {
     setLoading(true);
-
-    const [{ data, error }, { data: perfilesData }] = await Promise.all([
+  
+    const [
+      { data, error },
+      { data: perfilesData },
+      { data: premiosData },
+    ] = await Promise.all([
       supabase
         .from("jornadas")
         .select("*")
@@ -171,31 +175,48 @@ function App() {
           ascending: true,
         }),
       supabase.from("perfiles").select("id, nombre"),
+      supabase.from("premios").select("jornada_id, usuario_id, victoria, derrota"),
     ]);
-
+  
     if (error) {
       console.error("Error cargando jornadas:", error);
       setErrorMessage("No se pudieron cargar las jornadas.");
       setLoading(false);
       return;
     }
-
+  
     const nombresPorId = new Map(
       (perfilesData || []).map((p) => [p.id, p.nombre?.trim() || "Jugador"])
     );
-
+  
     const jornadasConEstadoActualizado =
       await actualizarEstadosAutomaticamente(data || []);
-
-    const jornadasEnriquecidas = jornadasConEstadoActualizado.map((j) => ({
-      ...j,
-      responsable_nombre: j.responsable_id
-        ? nombresPorId.get(j.responsable_id) || "Sin asignar"
-        : null,
-    }));
-
+  
+    const jornadasEnriquecidas = jornadasConEstadoActualizado.map((j) => {
+      const premiosDeEstaJornada = (premiosData || []).filter(
+        (p) => p.jornada_id === j.id
+      );
+  
+      const ganadores = premiosDeEstaJornada
+        .filter((p) => Number(p.victoria) > 0)
+        .map((p) => nombresPorId.get(p.usuario_id) || "Jugador");
+  
+      const perdedores = premiosDeEstaJornada
+        .filter((p) => Number(p.derrota) > 0)
+        .map((p) => nombresPorId.get(p.usuario_id) || "Jugador");
+  
+      return {
+        ...j,
+        responsable_nombre: j.responsable_id
+          ? nombresPorId.get(j.responsable_id) || "Sin asignar"
+          : null,
+        ganadores,
+        perdedores,
+      };
+    });
+  
     setJornadas(jornadasEnriquecidas);
-
+  
     // Comprobar qué jornadas tienen pronósticos enviados por el usuario actual
     if (session?.user?.id && jornadasEnriquecidas.length > 0) {
       const [{ data: todosPartidos }, { data: misPronosticos }] =
@@ -206,20 +227,20 @@ function App() {
             .select("partido_id, pronostico")
             .eq("usuario_id", session.user.id),
         ]);
-
+  
       const pronosticosValidos = new Set(
         (misPronosticos || [])
           .filter((p) => ["1", "X", "2"].includes(p.pronostico))
           .map((p) => p.partido_id)
       );
-
+  
       const estadoPorJornada = {};
-
+  
       jornadasEnriquecidas.forEach((jornada) => {
         const partidosDeEstaJornada = (todosPartidos || []).filter(
           (p) => p.jornada_id === jornada.id
         );
-
+  
         if (partidosDeEstaJornada.length === 0) {
           estadoPorJornada[jornada.id] = "sin_partidos";
         } else {
@@ -231,10 +252,10 @@ function App() {
             : "pendiente";
         }
       });
-
+  
       setEstadoPronosticosJornadas(estadoPorJornada);
     }
-
+  
     setLoading(false);
   }
 
@@ -1721,6 +1742,20 @@ function App() {
                           {jornada.responsable_nombre || "Sin asignar"}
                         </strong>
                       </p>
+
+                      {jornada.estado === "cerrada" && jornada.ganadores?.length > 0 && (
+                        <p className="responsable-line winner-line">
+                          🏆 Ganador{jornada.ganadores.length > 1 ? "es" : ""}:{" "}
+                          <strong>{jornada.ganadores.join(", ")}</strong>
+                        </p>
+                      )}
+                      
+                      {jornada.estado === "cerrada" && jornada.perdedores?.length > 0 && (
+                        <p className="responsable-line loser-line">
+                          💀 Perdedor{jornada.perdedores.length > 1 ? "es" : ""}:{" "}
+                          <strong>{jornada.perdedores.join(", ")}</strong>
+                        </p>
+                      )}
 
                       <div className="badges-row">
                         <span
