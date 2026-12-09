@@ -302,6 +302,14 @@ button {
   border-radius: 12px;
 }
 
+.winner-line strong {
+  color: #15803d;
+}
+
+.loser-line strong {
+  color: #b91c1c;
+}
+
 .result-number {
   color: #8993a5;
   font-weight: 800;
