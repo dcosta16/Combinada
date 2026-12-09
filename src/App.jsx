@@ -10,6 +10,7 @@ const [jornadaSeleccionada, setJornadaSeleccionada] =
 useState(null);
 
 const [jornadas, setJornadas] = useState([]);
+const [estadoPronosticosJornadas, setEstadoPronosticosJornadas] = useState({});
 const [partidos, setPartidos] = useState([]);
 const [pronosticos, setPronosticos] = useState({});
 const [pronosticosEnviados, setPronosticosEnviados] = useState(false);
@@ -196,40 +197,64 @@ return jornadasData || [];
 }
 
 async function cargarJornadas() {
-setLoading(true);
+  setLoading(true);
 
-const { data, error } = await supabase
-  .from("jornadas")
-  .select("*")
-  .order("id", {
-    ascending: true,
-  });
+  const { data, error } = await supabase
+    .from("jornadas")
+    .select("*")
+    .order("id", {
+      ascending: true,
+    });
 
-if (error) {
-  console.error(
-    "Error cargando jornadas:",
-    error
-  );
+  if (error) {
+    console.error("Error cargando jornadas:", error);
+    setErrorMessage("No se pudieron cargar las jornadas.");
+    setLoading(false);
+    return;
+  }
 
-  setErrorMessage(
-    "No se pudieron cargar las jornadas."
-  );
+  const jornadasConEstadoActualizado =
+    await actualizarEstadosAutomaticamente(data || []);
+
+  setJornadas(jornadasConEstadoActualizado);
+
+  // Comprobar qué jornadas tienen pronósticos enviados por el usuario actual
+  if (session?.user?.id && jornadasConEstadoActualizado.length > 0) {
+    const [{ data: todosPartidos }, { data: misPronosticos }] = await Promise.all([
+      supabase.from("partidos").select("id, jornada_id"),
+      supabase
+        .from("pronosticos")
+        .select("partido_id, pronostico")
+        .eq("usuario_id", session.user.id),
+    ]);
+
+    const pronosticosValidos = new Set(
+      (misPronosticos || [])
+        .filter((p) => ["1", "X", "2"].includes(p.pronostico))
+        .map((p) => p.partido_id)
+    );
+
+    const estadoPorJornada = {};
+
+    jornadasConEstadoActualizado.forEach((jornada) => {
+      const partidosDeEstaJornada = (todosPartidos || []).filter(
+        (p) => p.jornada_id === jornada.id
+      );
+
+      if (partidosDeEstaJornada.length === 0) {
+        estadoPorJornada[jornada.id] = "sin_partidos";
+      } else {
+        const todosEnviados = partidosDeEstaJornada.every((p) =>
+          pronosticosValidos.has(p.id)
+        );
+        estadoPorJornada[jornada.id] = todosEnviados ? "enviado" : "pendiente";
+      }
+    });
+
+    setEstadoPronosticosJornadas(estadoPorJornada);
+  }
 
   setLoading(false);
-  return;
-}
-
-const jornadasConEstadoActualizado =
-  await actualizarEstadosAutomaticamente(
-    data || []
-  );
-
-setJornadas(
-  jornadasConEstadoActualizado
-);
-
-setLoading(false);
-
 }
 
 async function cargarJugadores() {
@@ -2862,26 +2887,38 @@ COMBINADA
                   </div>
 
                   <div className="list-info">
-                    <h3>
-                      {jornada.nombre ||
-                        `Jornada ${jornada.id}`}
-                    </h3>
-
+                    <h3>{jornada.nombre || `Jornada ${jornada.id}`}</h3>
+                  
                     <p>
-                      Cierre:{" "}
-                      {formatearFecha(
-                        jornada.fecha_fin
-                      )}{" "}
-                      a las 12:00
+                      Cierre: {formatearFecha(jornada.fecha_fin)} a las 12:00
                     </p>
-
-                    <span
-                      className={`status-badge status-${jornada.estado}`}
-                    >
-                      {
-                        jornada.estado
-                      }
-                    </span>
+                  
+                    <div className="badges-row">
+                      <span className={`status-badge status-${jornada.estado}`}>
+                        {jornada.estado}
+                      </span>
+                  
+                      {estadoPronosticosJornadas[jornada.id] === "enviado" && (
+                        <span className="status-badge status-enviado">
+                          ✓ Pronósticos enviados
+                        </span>
+                      )}
+                  
+                      {estadoPronosticosJornadas[jornada.id] === "pendiente" &&
+                        jornada.estado === "abierta" &&
+                        !haPasadoCierre(jornada) && (
+                          <span className="status-badge status-pendiente">
+                            ⏳ Pendiente de apostar
+                          </span>
+                        )}
+                  
+                      {estadoPronosticosJornadas[jornada.id] === "pendiente" &&
+                        (jornada.estado === "cerrada" || haPasadoCierre(jornada)) && (
+                          <span className="status-badge status-no-enviado">
+                            ✕ Sin pronósticos
+                          </span>
+                        )}
+                    </div>
                   </div>
 
                   <div className="card-actions">
